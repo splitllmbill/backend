@@ -21,6 +21,9 @@ migration is needed. Containers requires Workers Paid: confirm plan and spend.
    - Other enabled feature settings from `.env.example`. Leave PayPal disabled
      for the initial mobile test.
    Wrangler may prompt to create the Worker on first secret provisioning.
+   For bulk setup, copy `cloudflare/secrets.example.json` to a local file ending
+   `.secrets.json` (gitignored), fill it privately, remove unused provider keys
+   and upload with `npx wrangler secret bulk PATH`. Never upload placeholders.
 4. `npm run deploy` builds the Dockerfile and deploys the Worker/container.
    Wait for provisioning; check the new workers.dev `/ready` URL.
 5. Workers & Pages → splitllm-api → Settings → Domains & Routes: add

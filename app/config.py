@@ -115,6 +115,7 @@ class Settings(BaseSettings):
     # Cloudflare Cron owns scheduled work when containers scale to zero.
     RUN_BACKGROUND_JOBS: bool = True
     MAINTENANCE_SECRET: str = ""
+    REQUIRE_AUTH_DELETION: bool = False
 
     @property
     def cors_origins_list(self) -> list[str]:

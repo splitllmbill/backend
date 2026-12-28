@@ -14,7 +14,7 @@ export class SplitLLMApi extends DurableObject {
         image: container.images.base,
         instance: 'basic',
         enableInternet: true,
-        env: { ...env, PORT: '8080', RUN_BACKGROUND_JOBS: 'false' },
+        env: { ...env, PORT: '8080', RUN_BACKGROUND_JOBS: 'false', REQUIRE_AUTH_DELETION: 'true' },
       });
     }
     await container.setInactivityTimeout(10 * 60 * 1000);

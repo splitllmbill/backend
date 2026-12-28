@@ -45,7 +45,8 @@ during initial cutover. Tests precede deployment; readiness must pass.
 
 The Cron Trigger at minute 17 each hour wakes the stable API container and
 POSTs `/internal/maintenance` using `MAINTENANCE_SECRET`. The public Worker
-rejects `/internal/*`; the API also verifies the secret. In-container loops
+rejects `/internal/*`; the API also verifies the secret. Authentication-record deletion must succeed before account cleanup on
+Cloudflare (`REQUIRE_AUTH_DELETION=true`). In-container loops
 are disabled on Cloudflare so sleeping instances do not lose scheduled work.
 Existing database claims deduplicate recurring work. Check scheduled invocation
 logs, one real reminder email and a due recurring expense after an idle period.

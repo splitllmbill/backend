@@ -28,7 +28,11 @@ def test_device_request_requires_its_private_secret(client):
 
 
 @pytest.mark.asyncio
-async def test_approved_device_token_is_consumed_once(client):
+async def test_approved_device_token_is_consumed_once(client, monkeypatch):
+    from app.services import device_auth_service
+    monkeypatch.setattr(device_auth_service, 'get_firebase_app', lambda: object())
+    monkeypatch.setattr(device_auth_service.firebase_auth, 'create_custom_token',
+                        lambda uid, **kwargs: b'once' if uid == 'approved-uid' else b'wrong-user')
     body = client.post("/db/device-auth/start").json()
     # TestClient owns the app's event loop. Use a client owned by this async
     # test's loop for direct fixture setup, otherwise Motor raises a cross-loop
@@ -37,7 +41,7 @@ async def test_approved_device_token_is_consumed_once(client):
     try:
         await mongo[settings.DB_NAME].device_auth_requests.update_one(
             {"deviceCode": body["deviceCode"]},
-            {"$set": {"status": "approved", "email": "test@example.com", "tokenHash": "once"}},
+            {"$set": {"status": "approved", "email": "test@example.com", "firebaseUid": "approved-uid"}},
         )
     finally:
         mongo.close()
@@ -47,5 +51,5 @@ async def test_approved_device_token_is_consumed_once(client):
         "deviceSecret": body["deviceSecret"],
     }
     first = client.post("/db/device-auth/poll", json=payload).json()
-    assert first == {"status": "approved", "email": "test@example.com", "tokenHash": "once"}
+    assert first == {"status": "approved", "email": "test@example.com", "customToken": "once"}
     assert client.post("/db/device-auth/poll", json=payload).json()["status"] == "expired"

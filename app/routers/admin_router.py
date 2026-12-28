@@ -6,7 +6,6 @@ from app.models.schemas import AdminModelUpdate
 from app.services import user_service
 from app.services.user_service import serialize_doc, with_status
 from datetime import datetime, timezone
-import httpx
 from app.config import settings
 
 router = APIRouter()
@@ -114,20 +113,18 @@ async def reset_password(
         raise HTTPException(status_code=400, detail="User has no email")
         
     try:
-        # Use Supabase REST API to send reset email. The recover endpoint
-        # authenticates with the project's anon/publishable key.
-        if not settings.SUPABASE_ANON_KEY:
-            raise HTTPException(status_code=500, detail="Supabase key not configured")
-        async with httpx.AsyncClient() as client:
-            response = await client.post(
-                f"{settings.SUPABASE_URL.rstrip('/')}/auth/v1/recover",
-                headers={"apikey": settings.SUPABASE_ANON_KEY},
-                json={"email": email}
-            )
-            response.raise_for_status()
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to send reset email: {str(e)}")
-        
+        import asyncio
+        from firebase_admin import auth as firebase_auth
+        from app.firebase_auth import get_firebase_app
+        from app.services import email_service
+        link = await asyncio.to_thread(
+            firebase_auth.generate_password_reset_link, email, app=get_firebase_app(),
+        )
+        if not await email_service.send_password_reset_email(email, user.get("name", ""), link):
+            raise RuntimeError("Delivery failed")
+    except Exception:
+        raise HTTPException(status_code=503, detail="Password reset email could not be sent") from None
+
     return {"message": f"Password reset email sent to {email}"}
 
 @router.get("/prompts")

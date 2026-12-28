@@ -2,7 +2,7 @@
 
 The device receives a human-readable code plus a high-entropy secret.  The
 code may safely appear in a QR URL; the secret never does.  Approval stores a
-Supabase magic-link token briefly, and polling atomically consumes the whole
+a verified Firebase uid briefly, and polling atomically consumes the whole
 request so the token cannot be replayed through this API.
 """
 
@@ -12,8 +12,9 @@ import hashlib
 import secrets
 from datetime import datetime, timedelta, timezone
 
-import httpx
-from pymongo import ReturnDocument
+import asyncio
+from firebase_admin import auth as firebase_auth
+from app.firebase_auth import get_firebase_app
 
 from app.config import settings
 
@@ -56,7 +57,7 @@ async def start(db) -> dict:
     raise RuntimeError("Could not allocate a device code")
 
 
-async def approve(db, code: str, email: str) -> dict:
+async def approve(db, code: str, uid: str, email: str) -> dict:
     now = datetime.now(timezone.utc)
     normalized = code.strip().upper().replace("-", "")
     if not email:
@@ -71,33 +72,11 @@ async def approve(db, code: str, email: str) -> dict:
     if not request:
         return {"ok": False, "reason": "Code not found or expired"}
 
-    key = settings.SUPABASE_SERVICE_ROLE_KEY
-    if not key:
-        raise RuntimeError("Device login is not configured on the server")
-
-    url = f"{settings.SUPABASE_URL.rstrip('/')}/auth/v1/admin/generate_link"
-    async with httpx.AsyncClient(timeout=10) as client:
-        response = await client.post(
-            url,
-            headers={"apikey": key, "Authorization": f"Bearer {key}"},
-            json={"type": "magiclink", "email": email},
-        )
-    if response.status_code >= 400:
-        raise RuntimeError("Supabase could not create a device login token")
-
-    body = response.json()
-    properties = body.get("properties") or {}
-    token = properties.get("hashed_token")
-    if not token:
-        action_link = properties.get("action_link", "")
-        try:
-            from urllib.parse import parse_qs, urlparse
-
-            token = parse_qs(urlparse(action_link).query).get("token", [None])[0]
-        except Exception:
-            token = None
-    if not token:
-        raise RuntimeError("Supabase returned an unusable device login token")
+    if not uid:
+        return {"ok": False, "reason": "Verified user identity is required"}
+    # Check server configuration before accepting approval; never mint a token
+    # for a client-supplied uid. The route supplies the verified session uid.
+    get_firebase_app()
 
     updated = await db.device_auth_requests.update_one(
         {"_id": request["_id"], "status": "pending"},
@@ -105,7 +84,7 @@ async def approve(db, code: str, email: str) -> dict:
             "$set": {
                 "status": "approved",
                 "email": email,
-                "tokenHash": token,
+                "firebaseUid": uid,
                 "approvedAt": now,
             }
         },
@@ -126,15 +105,24 @@ async def poll(db, code: str, secret: str) -> dict:
     if request.get("status") != "approved":
         return {"status": "pending"}
 
+    # Mint before consuming so a transient Firebase error leaves the request
+    # retryable. Only the atomic consumption winner receives its custom token.
+    approved = await db.device_auth_requests.find_one({**match, "status": "approved"})
+    if not approved or not approved.get("firebaseUid"):
+        return {"status": "expired"}
+    token = await asyncio.to_thread(
+        firebase_auth.create_custom_token, approved["firebaseUid"], app=get_firebase_app(),
+    )
+    if isinstance(token, bytes):
+        token = token.decode("utf-8")
     consumed = await db.device_auth_requests.find_one_and_delete(
         {**match, "status": "approved"},
-        projection={"email": 1, "tokenHash": 1},
-        return_document=ReturnDocument.BEFORE,
+        projection={"email": 1},
     )
     if not consumed:
         return {"status": "expired"}
     return {
         "status": "approved",
         "email": consumed.get("email", ""),
-        "tokenHash": consumed.get("tokenHash", ""),
+        "customToken": token,
     }

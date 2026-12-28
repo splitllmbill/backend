@@ -13,7 +13,7 @@ async def test_auth_deletion_failure_leaves_account_retryable(monkeypatch):
     db.users.find_one.return_value = {'_id': 'existing-user'}
     monkeypatch.setattr(settings, 'REQUIRE_AUTH_DELETION', True)
     remove_auth = AsyncMock(return_value=False)
-    monkeypatch.setattr(user_service, '_delete_supabase_auth_user', remove_auth)
+    monkeypatch.setattr(user_service, '_delete_firebase_auth_user', remove_auth)
     with pytest.raises(HTTPException) as error:
         await user_service.delete_user_account(db, 'auth-uid')
     assert error.value.status_code == 503

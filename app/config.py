@@ -9,12 +9,10 @@ class Settings(BaseSettings):
     MONGODB_URI: str = "mongodb://localhost:27017"
     DB_NAME: str = "splitllm"
 
-    # Supabase (for asymmetric JWT validation)
-    SUPABASE_URL: str = "https://your-project.supabase.co"
-    SUPABASE_ANON_KEY: str = "your-anon-key"
-    # Service-role key (secret!) — required for QR/device-code login, and also
-    # lets account deletion remove the Supabase auth record.
-    SUPABASE_SERVICE_ROLE_KEY: str = ""
+    # Firebase Authentication. Admin credential stays server-side and must be
+    # for this project; accepts raw service-account JSON or its base64 encoding.
+    FIREBASE_PROJECT_ID: str = ""
+    FIREBASE_SERVICE_ACCOUNT_KEY: str = ""
 
     # ── PayPal settlements (PayPal AI Hackathon entry) ─────────────────
     # Standard REST app credentials from the PayPal Developer Dashboard

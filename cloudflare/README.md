@@ -2,7 +2,7 @@
 
 Target: Cloudflare Pages (Flutter website), a Worker / Container (existing
 FastAPI API), and Cron Trigger (hourly reminders and recurring expenses).
-MongoDB Atlas, Supabase, OpenRouter and email remain external services. No data
+MongoDB Atlas, Firebase Auth, OpenRouter and email remain external services. No data
 migration is needed. Containers requires Workers Paid: confirm plan and spend.
 
 ## Setup
@@ -11,8 +11,7 @@ migration is needed. Containers requires Workers Paid: confirm plan and spend.
 2. Run `npx wrangler login` with the account owning splitllm.com.
 3. Set Worker secrets with `npx wrangler secret put NAME` (interactive input;
    never put credentials in committed files or chat):
-   - `MONGODB_URI`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`,
-     `SUPABASE_SERVICE_ROLE_KEY`.
+   - `MONGODB_URI`, `FIREBASE_PROJECT_ID`, `FIREBASE_SERVICE_ACCOUNT_KEY`.
    - `MAINTENANCE_SECRET`: a new long random secret for scheduled work.
    - `OPENROUTER_API_KEY`; choose `OPENROUTER_TEXT_MODEL` and
      `OPENROUTER_RECEIPT_MODEL` later, then enable AI in admin settings.
@@ -75,3 +74,6 @@ are not deleted by source changes. The bot has a separate API/linking gate;
 see its `CLOUDFLARE.md`.
 
 Reference: https://developers.cloudflare.com/containers/get-started/
+
+Firebase console setup and UID-preserving migration are required before the
+auth cutover; see `FIREBASE_SETUP.md`. Do not reuse another app's project keys.

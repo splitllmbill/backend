@@ -17,7 +17,7 @@ A debt is settled in full, debtor -> creditor, over one of two rails:
   on this rail and there is no automatic confirmation (no UPI webhook
   exists — this is recorded honestly, not papered over).
 
-All endpoints require a Supabase JWT except the webhook, where the PayPal
+All endpoints require a Firebase JWT except the webhook, where the PayPal
 signature verification IS the authentication.
 """
 

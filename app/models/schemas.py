@@ -7,7 +7,7 @@ from datetime import datetime
 
 # NB: these models deliberately have no `password` field. Clients still send
 # one; pydantic ignores unknown keys, and the backend stores no password —
-# Supabase is the sole authenticator.
+# Firebase is the sole authenticator.
 
 class LoginRequest(BaseModel):
     # Optional: the handler prefers the email on the verified JWT. Clients that

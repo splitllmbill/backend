@@ -78,7 +78,7 @@ async def _seed_database(db: AsyncIOMotorDatabase):
         unique=True,
     )
 
-    # Drop the legacy `password` field. Supabase is the sole authenticator and
+    # Drop the legacy `password` field. Firebase is the sole authenticator and
     # nothing here ever verified this hash, so it was a shadow copy of the
     # user's real credential. Idempotent: a no-op once every document is clean.
     purged = await db.users.update_many(

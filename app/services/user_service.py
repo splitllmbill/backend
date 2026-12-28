@@ -85,7 +85,7 @@ def with_status(doc: dict | None) -> dict | None:
 
 
 #: Never leaves the service layer. ``password`` is a legacy argon2 hash of the
-#: user's real Supabase credential; it is no longer written (see
+#: user's real Firebase credential; it is no longer written (see
 #: find_or_create_user) but still exists on documents created before that
 #: change, so strip it defensively rather than trusting the migration.
 _PRIVATE_USER_FIELDS = frozenset({"password"})
@@ -147,7 +147,7 @@ async def find_or_create_user(
 
     # Claim an existing account by email — legacy records and phantom users
     # created before this person signed up. Restricted to accounts that are not
-    # already bound to a real Supabase identity: without that guard, anyone who
+    # already bound to a real Firebase identity: without that guard, anyone who
     # could present a token for `email` would take over the live account.
     user = await db.users.find_one(
         {
@@ -271,7 +271,7 @@ async def find_or_create_user(
 
     friend_code = generate_friend_code(8)
 
-    # No password is stored. Supabase is the sole authenticator — nothing in
+    # No password is stored. Firebase is the sole authenticator — nothing in
     # this backend ever verified the hash we used to keep here, so it was a
     # shadow copy of the user's real credential with no function.
     new_user_data = {
@@ -636,7 +636,7 @@ async def change_password(
     db: AsyncIOMotorDatabase, uid: str, password: str = "") -> dict:
     """Acknowledge a password change.
 
-    The password itself lives only in Supabase, which the client updates
+    The password itself lives only in Firebase, which the client updates
     directly; this backend stores no copy. Kept as an endpoint so existing
     clients keep working, and it clears any legacy hash left on the document.
     """
@@ -779,34 +779,21 @@ async def build_invite_tree(db: AsyncIOMotorDatabase) -> list[dict]:
     return [node for node in tree if node is not None]
 
 
-async def _delete_supabase_auth_user(uid: str) -> bool:
-    """Remove the Supabase auth record; report whether deletion succeeded.
+async def _delete_firebase_auth_user(uid: str) -> bool:
+    """Delete the Firebase identity; never report success on provider failure."""
+    import asyncio
+    from firebase_admin import auth as firebase_auth
+    from app.firebase_auth import get_firebase_app
 
-    Cloudflare requires success before Mongo cleanup. Local installations can
-    explicitly retain best-effort behavior using REQUIRE_AUTH_DELETION=false.
-    """
-    import httpx
-
-    key = settings.SUPABASE_SERVICE_ROLE_KEY
     if uid.startswith(("phantom_", "deleted_")):
         return True
-    if not key:
-        return False
-    url = f"{settings.SUPABASE_URL.rstrip('/')}/auth/v1/admin/users/{uid}"
     try:
-        async with httpx.AsyncClient(timeout=10) as client:
-            resp = await client.delete(
-                url, headers={"apikey": key, "Authorization": f"Bearer {key}"}
-            )
-            if resp.status_code not in (200, 204, 404):
-                print(
-                    "WARNING: Supabase auth deletion returned "
-                    f"{resp.status_code} for {uid}"
-                )
-                return False
-            return True
-    except Exception as e:
-        print(f"WARNING: Supabase auth deletion failed for {uid}: {e}")
+        await asyncio.to_thread(firebase_auth.delete_user, uid, app=get_firebase_app())
+        return True
+    except firebase_auth.UserNotFoundError:
+        return True
+    except Exception:
+        # No token, account JSON, provider response or personal data in logs.
         return False
 
 
@@ -828,7 +815,7 @@ async def delete_user_account(db: AsyncIOMotorDatabase, uid: str) -> bool:
     # Production must not claim complete deletion after auth-provider failure.
     # Fail before mutating Mongo so the user can retry. Local/test installations
     # without an auth admin key retain the previous best-effort behavior.
-    if settings.REQUIRE_AUTH_DELETION and not await _delete_supabase_auth_user(uid):
+    if settings.REQUIRE_AUTH_DELETION and not await _delete_firebase_auth_user(uid):
         raise HTTPException(status_code=503, detail="Account deletion is temporarily unavailable")
 
     # Solo data: personal expenses and public settle-up pages.
@@ -881,5 +868,5 @@ async def delete_user_account(db: AsyncIOMotorDatabase, uid: str) -> bool:
     )
 
     if not settings.REQUIRE_AUTH_DELETION:
-        await _delete_supabase_auth_user(uid)
+        await _delete_firebase_auth_user(uid)
     return True

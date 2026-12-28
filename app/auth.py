@@ -1,62 +1,37 @@
 from fastapi import Request, HTTPException, Depends
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
-import jwt
-from jwt import PyJWKClient
-from app.config import settings
+import asyncio
+from firebase_admin import auth as firebase_auth
+from firebase_admin import exceptions as firebase_exceptions
+from app.firebase_auth import get_firebase_app
 from motor.motor_asyncio import AsyncIOMotorDatabase
 from app.database import get_db
 from app.services import user_service
 
 security = HTTPBearer()
 
-# Configure the JWKS client to fetch Supabase public keys for asymmetric verification
-jwks_url = f"{settings.SUPABASE_URL.rstrip('/')}/auth/v1/.well-known/jwks.json"
-jwks_client = PyJWKClient(
-    jwks_url,
-    # The .well-known endpoint is fully public and doesn't require an apikey header
-    cache_keys=True
-)
-
 async def get_verified_identity(
     credentials: HTTPAuthorizationCredentials = Depends(security),
 ) -> dict:
-    """
-    Verify a Supabase JWT (asymmetric JWKS) and return its identity WITHOUT
-    touching MongoDB. Signup/login depend on this: get_current_user would try
-    to auto-create the user before the route can supply the invite code, which
-    rejected every new (non-first) user with "Invite code is required".
-    """
-    token = credentials.credentials
+    """Verify a Firebase ID token without creating/rebinding a Mongo account."""
     try:
-        signing_key = jwks_client.get_signing_key_from_jwt(token)
-        decoded_token = jwt.decode(
-            token,
-            signing_key.key,
-            # Pin to the asymmetric algorithms Supabase's JWKS issues. Allowing
-            # HS256 alongside a JWKS public key invites an algorithm-confusion
-            # attack (a token HMAC-signed with the public key).
-            algorithms=["RS256", "ES256"],
-            audience="authenticated"
+        app = get_firebase_app()
+    except RuntimeError:
+        raise HTTPException(status_code=503, detail="Authentication is not configured") from None
+    try:
+        decoded = await asyncio.to_thread(
+            firebase_auth.verify_id_token, credentials.credentials,
+            app=app, check_revoked=True,
         )
-
-        uid = decoded_token.get("sub")
-        email = decoded_token.get("email", "")
-        user_metadata = decoded_token.get("user_metadata", {})
-        name = user_metadata.get("full_name", user_metadata.get("name", ""))
-
-        if not uid:
-            raise HTTPException(status_code=401, detail="Invalid token: missing subject (sub)")
-
-    except jwt.ExpiredSignatureError:
-        raise HTTPException(status_code=401, detail="Expired authentication token")
-    except jwt.InvalidTokenError as e:
-        raise HTTPException(status_code=401, detail=f"Invalid authentication token: {str(e)}")
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=401, detail=f"Authentication failed: {str(e)}")
-
-    return {"uid": uid, "email": email, "name": name}
+    except (ValueError, firebase_exceptions.FirebaseError):
+        raise HTTPException(status_code=401, detail="Invalid or expired authentication token") from None
+    uid = decoded.get("uid") or decoded.get("sub")
+    email = decoded.get("email", "")
+    if not uid or not email:
+        raise HTTPException(status_code=401, detail="Authentication requires an email identity")
+    if decoded.get("email_verified") is not True:
+        raise HTTPException(status_code=403, detail="Verify your email before signing in")
+    return {"uid": uid, "email": email, "name": decoded.get("name", "")}
 
 
 async def get_account_user(
@@ -102,7 +77,7 @@ async def get_current_user(
     user: dict = Depends(get_account_user),
 ) -> dict:
     """
-    FastAPI dependency that verifies a Supabase JWT token using asymmetric JWKS.
+    FastAPI dependency for a verified Firebase identity and active Mongo account.
     Also ensures the user exists in the local MongoDB.
     Returns a dict with 'uid' and 'email'.
 

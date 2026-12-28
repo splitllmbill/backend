@@ -5,108 +5,54 @@ on:
   push:
     branches: [main]
 
-# Deployment target is IBM Cloud Code Engine (project `splitllm`, app
-# `splitllm-api`, region in-che). See README "Deployment" and ibm/deploy.sh.
-#
-# This workflow used to deploy to Zoho Catalyst AppSail on every push to main.
-# Production moved to Code Engine, but the job stayed — so it kept reporting
-# success while deploying to a host that serves 404, which made a green CI look
-# like the backend had shipped when it had not. That job was removed; the
-# `deploy` job below is its Code Engine replacement.
-
-# One deploy at a time. Two overlapping `app update` calls race to set the
-# active revision, and the winner is whichever build finishes last — not
-# whichever commit is newer.
+permissions:
+  contents: read
 concurrency:
   group: deploy-${{ github.ref }}
   cancel-in-progress: false
-
 jobs:
   test:
     runs-on: ubuntu-latest
     services:
       mongodb:
         image: mongo:7
-        ports:
-          - 27017:27017
+        ports: ['27017:27017']
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: '3.12'
           cache: pip
       - run: pip install -r requirements-dev.txt
       - run: pytest
-
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run test:worker
+      - run: npm run check
   deploy:
-    # A failing test must never reach production.
     needs: test
-    # Pushes to main only. Pull requests must not deploy, and GitHub does not
-    # expose secrets to fork PRs anyway — the job would fail confusingly rather
-    # than be skipped cleanly.
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: production
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      API_HEALTH_URL: ${{ vars.API_HEALTH_URL }}
     steps:
       - uses: actions/checkout@v4
-
-      - name: Install IBM Cloud CLI and the Code Engine plugin
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Validate configuration
         run: |
-          curl -fsSL https://clis.cloud.ibm.com/install/linux | sh
-          ibmcloud plugin install code-engine -f
-
-      - name: Log in and select the project
-        env:
-          IBMCLOUD_API_KEY: ${{ secrets.IBMCLOUD_API_KEY }}
-        run: |
-          # Name the missing credential outright. `ibmcloud login` with an empty
-          # key fails with a generic auth error that reads like a bad key or an
-          # expired one, sending you to debug IAM instead of GitHub settings.
-          if [ -z "$IBMCLOUD_API_KEY" ]; then
-            echo "::error::Repo secret IBMCLOUD_API_KEY is not set. See README → Deployment → Automated deployment for how to create the service ID and key."
-            exit 1
-          fi
-          # An API key, not --sso: SSO is interactive by design and cannot run
-          # unattended. The key belongs to a service ID scoped to this project
-          # (see README "Automated deployment").
-          ibmcloud login --apikey "$IBMCLOUD_API_KEY" \
-            -r "${{ vars.CE_REGION || 'in-che' }}" \
-            -g "${{ vars.CE_RESOURCE_GROUP || 'Default' }}"
-          ibmcloud ce project select --name "${{ vars.CE_PROJECT || 'splitllm' }}"
-
-      - name: Deploy
-        run: |
-          # `app update`, never `app create`. The app's build configuration —
-          # including the registry secret Code Engine pushes the built image to
-          # — is established on first creation from a laptop via ibm/deploy.sh,
-          # and creating it needs interactive prompts this job cannot answer.
-          #
-          # Env vars are deliberately NOT set here. They live in the Code Engine
-          # secret `splitllm-env`, whose source of truth is ibm/secrets.env
-          # (gitignored). Passing them from GitHub too would give the app's
-          # configuration two owners that silently disagree.
-          ibmcloud ce app update \
-            --name "${{ vars.CE_APP || 'splitllm-api' }}" \
-            --build-source . \
-            --build-dockerfile Dockerfile \
-            --build-strategy dockerfile \
-            --wait --wait-timeout 900
-
-      - name: Verify the new revision serves traffic
-        run: |
-          # `app update --wait` returns once the revision is ready, which is not
-          # the same as the app being able to answer. /ready is 503 while Mongo
-          # is unreachable, so this catches a deploy that came up but cannot
-          # serve — exactly the failure a green deploy would otherwise hide.
-          URL=$(ibmcloud ce app get --name "${{ vars.CE_APP || 'splitllm-api' }}" --output url)
-          echo "Deployed: $URL"
-          for attempt in $(seq 1 10); do
-            if curl -fsS --max-time 10 "$URL/ready"; then
-              echo "==> Ready"
-              exit 0
-            fi
-            echo "not ready yet (attempt $attempt)"
-            sleep 10
-          done
-          echo "::error::App did not become ready; check 'ibmcloud ce app logs --name splitllm-api'"
-          exit 1
+          test -n "$CLOUDFLARE_API_TOKEN" || { echo 'Set CLOUDFLARE_API_TOKEN'; exit 1; }
+          test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo 'Set CLOUDFLARE_ACCOUNT_ID'; exit 1; }
+          case "$API_HEALTH_URL" in https://*) ;; *) echo 'Set API_HEALTH_URL to the Cloudflare HTTPS origin'; exit 1 ;; esac
+      - run: npm run deploy
+      - name: Verify Cloudflare readiness
+        run: curl --fail --show-error --silent --retry 10 --retry-delay 15 --retry-all-errors --max-time 90 "$API_HEALTH_URL/ready"

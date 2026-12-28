@@ -112,6 +112,9 @@ class Settings(BaseSettings):
     # Server
     HOST: str = "0.0.0.0"
     PORT: int = 8081
+    # Cloudflare Cron owns scheduled work when containers scale to zero.
+    RUN_BACKGROUND_JOBS: bool = True
+    MAINTENANCE_SECRET: str = ""
 
     @property
     def cors_origins_list(self) -> list[str]:

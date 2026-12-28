@@ -35,7 +35,7 @@ from app.routers import settlement_router
 
 
 #: How often the reminder loop wakes. Hourly rather than daily so a container
-#: that restarts (Code Engine recycles instances freely) still checks in soon
+#: that restarts still checks in soon
 #: after, instead of waiting up to a day. Sends are de-duplicated in the
 #: database, so waking often costs a query and mails nobody twice.
 _REMINDER_INTERVAL_SECONDS = 60 * 60
@@ -73,15 +73,18 @@ async def lifespan(app: FastAPI):
         await get_site_settings(get_db())
     except Exception:
         pass  # DB may not be ready; cache will populate on first request.
-    reminders = asyncio.create_task(_reminder_loop())
+    reminders = (
+        asyncio.create_task(_reminder_loop()) if settings.RUN_BACKGROUND_JOBS else None
+    )
     print("SplitLLM Backend started")
     yield
     # Shutdown
-    reminders.cancel()
-    try:
-        await reminders
-    except asyncio.CancelledError:
-        pass
+    if reminders:
+        reminders.cancel()
+        try:
+            await reminders
+        except asyncio.CancelledError:
+            pass
     await close_mongo_connection()
     print("SplitLLM Backend stopped")
 
@@ -177,6 +180,9 @@ app.include_router(settings_router.router, prefix="/db", tags=["Settings"])
 # is unauthenticated by design (PayPal signature verification is the auth).
 app.include_router(settlement_router.router, prefix="/db", tags=["PayPal Settlements"])
 
+from app.routers import maintenance_router
+app.include_router(maintenance_router.router, include_in_schema=False)
+
 
 # ─── Health Check ───────────────────────────────────────────────────────
 @app.get("/", tags=["Health"])
@@ -213,7 +219,7 @@ async def readiness_check(response: Response):
 
     503 when Mongo is unreachable, which takes the instance out of the load
     balancer without killing it — it rejoins on its own once the database is
-    back. This is what the Code Engine readiness probe targets.
+    back. The Cloudflare container proxy checks this before forwarding traffic.
     """
     db_ok, db_reason = await ping_database(timeout_s=3.0)
     if not db_ok:

@@ -1,0 +1,13 @@
+{
+  "name": "splitllm-api-deployment",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "deploy": "wrangler deploy",
+    "check": "wrangler deploy --dry-run",
+    "test:worker": "node --test cloudflare/worker.test.mjs"
+  },
+  "devDependencies": {
+    "wrangler": "^4.177.0"
+  }
+}

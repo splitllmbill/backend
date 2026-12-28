@@ -32,8 +32,11 @@ service-account*.json
 uploads/
 .aider*
 
-# IBM Code Engine (real secret values; secrets.example.env is committed)
-ibm/secrets.env*
+# Local deployment secrets
+*.secrets.json
+.dev.vars*
+node_modules/
+.wrangler/
 
 # Catalyst
 catalyst/appsail/build/

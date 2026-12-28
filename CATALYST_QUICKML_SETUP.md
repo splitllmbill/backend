@@ -85,10 +85,9 @@ OAUTH_CLIENT_SECRET=PASTE-SELF-CLIENT-SECRET
 OAUTH_REFRESH_TOKEN=PASTE-REFRESH-TOKEN
 ```
 
-For the current IBM Cloud Code Engine deployment, put the same values in the
-untracked `ibm/secrets.env`, following `ibm/secrets.example.env`, and redeploy
-using the documented IBM deployment script. The IBM Cloud API key used by the
-deployment script is unrelated to QuickML model authentication.
+For Cloudflare Containers, store these values as Worker secrets using
+`npx wrangler secret put NAME`. The proxy forwards string bindings to the
+container at startup. See `cloudflare/README.md`.
 
 The old AppSail configuration remains only for reference. If AppSail is used
 again, set the values as service environment variables in the Catalyst console;
@@ -117,7 +116,7 @@ do not commit secrets into `catalyst/appsail/app-config.json`.
 
 ## Security checklist
 
-- Keep `.env` and `ibm/secrets.env` untracked.
+- Keep `.env`, `.dev.vars`, and `*.secrets.json` untracked.
 - Store production values in the deployment platform's secret/environment
   configuration.
 - Rotate the Self Client secret and refresh token if either is exposed.

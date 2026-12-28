@@ -1,6 +1,6 @@
 # SplitLLM Backend
 
-Async FastAPI backend for the SplitLLM expense-splitting app with Supabase JWT authentication, MongoDB, and Catalyst QuickML (GLM/Qwen) for natural-language expense parsing and receipt scanning. Deployed on Zoho Catalyst AppSail.
+Async FastAPI backend for the SplitLLM expense-splitting app with Supabase JWT authentication, MongoDB, and Catalyst QuickML (GLM/Qwen) for natural-language expense parsing and receipt scanning. Deployment target: Cloudflare Containers (cutover verification pending).
 
 ## Tech Stack
 
@@ -73,7 +73,7 @@ only stored locally — use MongoDB Atlas for production.
 database user, and (for the M0 free tier) allow access from `0.0.0.0/0` (auth is
 via the connection string). Use the SRV connection string as `MONGODB_URI`.
 
-> The production deploy path is **IBM Cloud Code Engine** — see the section below.
+> Deployment target: **Cloudflare Containers** — see [deployment instructions](cloudflare/README.md).
 
 ## API Documentation
 
@@ -256,162 +256,15 @@ reminders 10 and 5 days ahead. Sends are de-duplicated by a unique index on
 | `PAYPAL_RETURN_URL` / `PAYPAL_CANCEL_URL` | Frontend pages PayPal returns the payer to | (empty) |
 | `CORS_ORIGINS` | Comma-separated allowed origins (add the hosting domain) | `http://localhost:3000,...` |
 | `HOST` | Server host (local only) | `0.0.0.0` |
-| `PORT` | Server port (AppSail injects its own listen port) | `8081` |
+| `PORT` | Server port (Cloudflare container uses 8080) | `8081` |
 
-> In production these live in `catalyst/appsail/app-config.json` `env_variables`
-> and the Catalyst console (secrets never enter the bundle or repo). Locally they
-> all come from `.env`. See `.env.example` for the full list.
+> Production values live in Cloudflare Worker secrets, forwarded into the
+> container. Local values come from `.env`.
 
-## Deployment (IBM Cloud Code Engine)
+## Deployment (Cloudflare)
 
-Production runs on **IBM Cloud Code Engine** (Chennai, `in-che`) at
-`https://splitllm-api.2d1ubdljxfui.in-che.codeengine.appdomain.cloud` — this is
-the URL the Flutter client is built against (`API_BASE_URL` repo variable).
-
-### Deploy
-
-```bash
-ibmcloud login                 # one-time, plus `ibmcloud plugin install code-engine`
-./ibm/deploy.sh                # credit sizing: always warm, no cold starts
-./ibm/deploy.sh --free         # free-tier sizing: scales to zero
-```
-
-Idempotent — creates the project/secret/app on first run and updates them after.
-Code Engine builds the image from `Dockerfile` using a local-source build, so it
-deploys your working tree, not the pushed commit. Push first, then deploy.
-
-Env values come from `ibm/secrets.env` (gitignored; see `ibm/secrets.example.env`)
-and are synced into the `splitllm-env` Code Engine secret on every run.
-
-Verify: `/health` returns `{"status":"healthy","database":"connected"}` and
-`/ready` returns 200 (503 while Mongo is unreachable — readiness gates slow
-startup without killing the instance).
-
-### Automated deployment (push to main)
-
-`.github/workflows/deploy.yml` deploys every push to `main` once the tests
-pass. The manual script above still works and is the escape hatch.
-
-Two things the workflow deliberately does **not** do:
-
-- **It never runs `app create`.** Creating a Code Engine app establishes its
-  build configuration, including the registry secret the built image is pushed
-  to, and that needs interactive prompts a CI job cannot answer. The app must
-  exist first — created once from a laptop with `./ibm/deploy.sh`. CI only
-  updates it.
-- **It never sets environment variables.** Those live in the `splitllm-env`
-  Code Engine secret, whose source of truth is `ibm/secrets.env`. If CI also
-  passed env values, the app's configuration would have two owners that
-  silently disagree — and the GitHub copy would drift, because it is the one
-  nobody looks at. To change an env value, edit `ibm/secrets.env` and run
-  `./ibm/deploy.sh`.
-
-Sizing is likewise owned by `deploy.sh` (`--cpu`, `--memory`, `--min-scale`),
-so a CI deploy preserves whatever the last manual run set.
-
-**One-time setup.** The deploy needs an API key belonging to a *service ID*,
-not to a person — a personal key carries all of that person's permissions and
-stops working when they rotate it or leave.
-
-Everything below lives under **Manage → Access (IAM)** in the IBM Cloud
-console. The CLI equivalents are given for reference, but the console is the
-easier path since creating the credential requires an interactive login anyway.
-
-1. **Service ID** — *Service IDs → Create*, named `splitllm-ci`.
-
-   ```bash
-   ibmcloud iam service-id-create splitllm-ci \
-     --description "GitHub Actions deploy for splitllmbill/backend"
-   ```
-
-2. **Code Engine access** — on the service ID, *Access → Assign access →
-   Code Engine*, scoped to the resource group (or just the `splitllm`
-   project). This needs **two** roles, which is easy to get wrong: platform
-   `Viewer` to select the project, and service `Writer` to update the app.
-   Neither alone is enough, and the resulting failure is a 403 during
-   `project select` or `app update` rather than at login.
-
-   ```bash
-   ibmcloud iam service-policy-create splitllm-ci \
-     --roles Viewer,Writer --service-name codeengine
-   ```
-
-3. **Resource group access** — a *separate* policy, and the one most often
-   missed: *Assign access → Resource group → Default → Viewer*. Without it
-   the workflow cannot target the resource group at login.
-
-   ```bash
-   ibmcloud iam service-policy-create splitllm-ci \
-     --roles Viewer --resource-group-name Default
-   ```
-
-4. **API key** — on the service ID, *API keys → Create*. **Copy it
-   immediately**; IBM displays the value once and cannot show it again. If it
-   is lost, delete the key and create another.
-
-   ```bash
-   ibmcloud iam service-api-key-create splitllm-ci-key splitllm-ci \
-     --description "GitHub Actions" --output json
-   ```
-
-5. **GitHub** — add that value as the repo secret **`IBMCLOUD_API_KEY`**
-   (Settings → Secrets and variables → Actions → New repository secret).
-
-If a deploy fails with a permissions error despite the above, widen the Code
-Engine policy to platform `Editor` + service `Manager` to confirm it is a
-scoping problem, then narrow it back down.
-
-The region, resource group, project, and app name fall back to the values
-`deploy.sh` uses (`in-che` / `Default` / `splitllm` / `splitllm-api`). Override
-any of them with repo *variables* `CE_REGION`, `CE_RESOURCE_GROUP`,
-`CE_PROJECT`, `CE_APP` — variables, not secrets; none of them are sensitive.
-
-The `deploy` job targets a GitHub **environment** named `production`. Creating
-it is optional, but adding a required reviewer there turns every deploy into a
-manual approval if you want that gate later.
-
-After deploying, the job polls `/ready` until it answers. `app update --wait`
-only reports that the revision came up, which is not the same as it being able
-to serve — without the poll, a backend that starts but cannot reach Mongo
-reports a green deploy.
-
-## Legacy: Zoho Catalyst AppSail (no longer used)
-
-The API previously ran as an AppSail service in the Catalyst project **SplitLLM**
-(`46831000000013050`, org `60078340202`, IN DC). That deployment is dead — the
-AppSail URL now returns 404 — and CI no longer deploys to it. The `catalyst/`
-directory is kept only for reference:
-
-```
-catalyst/
-├── catalyst.json          # Catalyst project config (appsail only)
-├── .catalystignore
-├── appsail/
-│   ├── app-config.json    # runtime: stack, startup command, env vars
-│   └── build/             # generated bundle (scripts/build_appsail.sh)
-└── scripts/
-    └── build_appsail.sh   # app/ + vendored deps -> appsail/build
-```
-
-### Platform gotchas (Catalyst — kept for reference)
-
-- **Env var names must not start with `ZOHO_` or `CATALYST_`** — AppSail
-  rejects them with a 400 "reserved keywords" error. `app/config.py` maps the
-  `QUICKML_*` / `OAUTH_*` env names onto the original field names via
-  Pydantic `AliasChoices`.
-- **The startup command must be shell-wrapped**:
-  `sh -c '... --port ${X_ZOHO_CATALYST_LISTEN_PORT:-9000}'`. Without `sh -c`
-  the port variable is not expanded and the app fails with "check the startup
-  command or port".
-- **Python deps must be vendored** into the bundle. Catalyst never installs
-  `requirements.txt`; `build_appsail.sh` runs `pip install -t` with
-  `--platform manylinux2014_x86_64 --python-version 3.12 --only-binary=:all:`.
-- Secrets/env values live in `catalyst/appsail/app-config.json`
-  `env_variables` (placeholders) and the Catalyst console — never in the
-  bundle or repo `.env`.
-
-### Free-tier watchpoints
-
-- AppSail: 15 GB-hours/month free — check Billing → Usage after the first week.
-- QuickML LLM serving is token-billed; expect the ~$5/project/month minimum
-  once it exceeds the free tier.
+The existing Python API container runs behind a Cloudflare Worker. The website
+remains on Cloudflare Pages. Target API hostname: `https://api.splitllm.com`.
+Change client configuration only after readiness and signed-in checks pass.
+See [cloudflare/README.md](cloudflare/README.md) for setup and cutover.
+MongoDB Atlas, Supabase, QuickML and email remain external services.

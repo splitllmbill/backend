@@ -3,21 +3,44 @@
   "name": "splitllm-api",
   "main": "cloudflare/worker.js",
   "compatibility_date": "2026-12-28",
-  "observability": { "enabled": true },
-  "containers": [{
-    "class_name": "SplitLLMApi",
-    "scheduling_policy": "durable_object",
-    "images": { "base": { "dockerfile": "./Dockerfile" } }
-  }],
-  "durable_objects": {
-    "bindings": [{ "name": "API", "class_name": "SplitLLMApi" }]
+  "observability": {
+    "enabled": true
   },
-  "exports": { "SplitLLMApi": { "type": "durable-object", "storage": "sqlite" } },
-  "triggers": { "crons": ["17 * * * *"] },
+  "containers": [
+    {
+      "class_name": "SplitLLMApi",
+      "scheduling_policy": "durable_object",
+      "images": {
+        "base": {
+          "dockerfile": "./Dockerfile"
+        }
+      }
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "API",
+        "class_name": "SplitLLMApi"
+      }
+    ]
+  },
+  "exports": {
+    "SplitLLMApi": {
+      "type": "durable-object",
+      "storage": "sqlite"
+    }
+  },
+  "triggers": {
+    "crons": [
+      "17 * * * *"
+    ]
+  },
   "vars": {
     "DB_NAME": "splitllm",
     "APP_BASE_URL": "https://splitllm.com",
     "CORS_ORIGINS": "https://splitllm.com,https://splitllm.pages.dev",
-    "APP_ANDROID_URL": "https://play.google.com/store/apps/details?id=com.splitllm.app"
+    "APP_ANDROID_URL": "https://play.google.com/store/apps/details?id=com.splitllm.app",
+    "FIREBASE_PROJECT_ID": "splitllm-4a722"
   }
 }

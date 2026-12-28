@@ -43,6 +43,11 @@ during initial cutover. Tests precede deployment; readiness must pass.
 
 ## Scheduling
 
+Initial cutover is deployed with `INITIALIZE_DATABASE=false` and no Cron
+Triggers. Startup only connects/pings and reads settings; it does not seed,
+create indexes or remove legacy fields. Existing database data and indexes are
+preserved. Enable scheduling only after separately accepting its database writes.
+
 The Cron Trigger at minute 17 each hour wakes the stable API container and
 POSTs `/internal/maintenance` using `MAINTENANCE_SECRET`. The public Worker
 rejects `/internal/*`; the API also verifies the secret. Authentication-record deletion must succeed before account cleanup on

@@ -11,6 +11,44 @@ concurrency:
   group: deploy-${{ github.ref }}
   cancel-in-progress: false
 jobs:
+  publish-image:
+    # Optional short-lived registry credentials let a reviewed PR publish an
+    # image when Docker is unavailable on the deploying workstation.
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    env:
+      REGISTRY_USERNAME: ${{ secrets.CLOUDFLARE_REGISTRY_USERNAME }}
+      REGISTRY_PASSWORD: ${{ secrets.CLOUDFLARE_REGISTRY_PASSWORD }}
+      IMAGE_REPOSITORY: registry.cloudflare.com/006d460fcab6b923bfa80a747fc874b8/splitllm-api
+    steps:
+      - name: Check optional publishing credentials
+        id: credentials
+        run: |
+          if [ -n "$REGISTRY_USERNAME" ] && [ -n "$REGISTRY_PASSWORD" ]; then
+            echo 'enabled=true' >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.credentials.outputs.enabled == 'true'
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - name: Build and publish immutable image
+        if: steps.credentials.outputs.enabled == 'true'
+        run: |
+          set -euo pipefail
+          IMAGE="$IMAGE_REPOSITORY:${{ github.event.pull_request.head.sha }}"
+          printf '%s' "$REGISTRY_PASSWORD" | docker login registry.cloudflare.com --username "$REGISTRY_USERNAME" --password-stdin
+          docker build --platform linux/amd64 -t "$IMAGE" .
+          docker push "$IMAGE"
+          docker inspect --format='{{index .RepoDigests 0}}' "$IMAGE" > image-reference.txt
+      - uses: actions/upload-artifact@v4
+        if: steps.credentials.outputs.enabled == 'true'
+        with:
+          name: cloudflare-image-reference
+          path: image-reference.txt
+          retention-days: 7
+      - name: Remove registry login
+        if: always() && steps.credentials.outputs.enabled == 'true'
+        run: docker logout registry.cloudflare.com
   test:
     runs-on: ubuntu-latest
     services:

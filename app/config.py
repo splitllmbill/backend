@@ -8,6 +8,8 @@ class Settings(BaseSettings):
     # MongoDB
     MONGODB_URI: str = "mongodb://localhost:27017"
     DB_NAME: str = "splitllm"
+    # Disable during hosting cutover to preserve existing data and indexes.
+    INITIALIZE_DATABASE: bool = True
 
     # Firebase Authentication. Admin credential stays server-side and must be
     # for this project; accepts raw service-account JSON or its base64 encoding.

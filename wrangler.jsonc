@@ -32,12 +32,11 @@
     }
   },
   "triggers": {
-    "crons": [
-      "17 * * * *"
-    ]
+    "crons": []
   },
   "vars": {
     "DB_NAME": "splitllm",
+    "INITIALIZE_DATABASE": "false",
     "APP_BASE_URL": "https://splitllm.com",
     "CORS_ORIGINS": "https://splitllm.com,https://splitllm.pages.dev",
     "APP_ANDROID_URL": "https://play.google.com/store/apps/details?id=com.splitllm.app",

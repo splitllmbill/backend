@@ -179,29 +179,17 @@ async def get_models(
     db: AsyncIOMotorDatabase = Depends(get_db),
 ):
     """Get active model configuration and available models with stats (Admin only)"""
-    # Get active model. The provider is Catalyst QuickML, so default to the
-    # configured text model rather than a stale Gemini id.
+    from app.services.llm.model_config import resolve_models
     config = await db.settings.find_one({"_id": "llm_settings"})
-    active_model = (
-        config.get("activeModel", settings.CATALYST_LLM_MODEL)
-        if config
-        else settings.CATALYST_LLM_MODEL
-    )
-
-    # Available models list — the actual Catalyst-served models.
+    models = resolve_models(config)
+    active_model = models["activeModel"]
     available_models = [
-        {
-            "id": settings.CATALYST_LLM_MODEL,
-            "name": f"{settings.CATALYST_LLM_MODEL} (text)",
-            "provider": "Catalyst QuickML",
-        },
-        {
-            "id": settings.CATALYST_VLM_MODEL,
-            "name": f"{settings.CATALYST_VLM_MODEL} (vision)",
-            "provider": "Catalyst QuickML",
-        },
+        {"id": model, "name": f"{model} ({task})", "provider": "OpenRouter"}
+        for model, task in [(models["activeModel"], "text"),
+                            (models["activeReceiptModel"], "receipt")]
+        if model
     ]
-    
+
     # Fetch stats for models
     stats_cursor = db.llm_stats.find({})
     stats_list = await stats_cursor.to_list(length=100)
@@ -214,7 +202,7 @@ async def get_models(
         model["isActive"] = (model["id"] == active_model)
         
     return {
-        "activeModel": active_model,
+        **models,
         "availableModels": available_models
     }
 
@@ -225,9 +213,13 @@ async def set_active_model(
     db: AsyncIOMotorDatabase = Depends(get_db),
 ):
     """Set active LLM model (Admin only)"""
+    if not data.activeModel.strip():
+        raise HTTPException(status_code=400, detail="Model ID is required")
     await db.settings.update_one(
         {"_id": "llm_settings"},
-        {"$set": {"activeModel": data.activeModel, "updatedAt": datetime.now(timezone.utc)}},
+        {"$set": {"provider": "openrouter",
+                  ("activeReceiptModel" if data.task == "receipt" else "activeModel"): data.activeModel.strip(),
+                  "updatedAt": datetime.now(timezone.utc)}},
         upsert=True
     )
     return {"message": f"Active model set to {data.activeModel}"}

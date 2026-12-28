@@ -1,13 +1,13 @@
 # SplitLLM Backend
 
-Async FastAPI backend for the SplitLLM expense-splitting app with Supabase JWT authentication, MongoDB, and Catalyst QuickML (GLM/Qwen) for natural-language expense parsing and receipt scanning. Deployment target: Cloudflare Containers (cutover verification pending).
+Async FastAPI backend for the SplitLLM expense-splitting app with Supabase JWT authentication, MongoDB, and OpenRouter for natural-language expense parsing and receipt scanning. Deployment target: Cloudflare Containers (cutover verification pending).
 
 ## Tech Stack
 
 - **Python 3.12+** with **FastAPI**
 - **Motor** (async MongoDB driver)
 - **Supabase JWT** verification (asymmetric, via the project's public JWKS)
-- **Catalyst QuickML LLM Serving** (GLM text + Qwen vision-language) for LLM inference
+- **OpenRouter** (configurable text and image-input models) for LLM inference
 - **Pydantic v2** for request/response validation
 
 ## Quick Start
@@ -17,8 +17,7 @@ Async FastAPI backend for the SplitLLM expense-splitting app with Supabase JWT a
 - Python 3.12+
 - MongoDB (local via Docker, or Atlas for production)
 - A Supabase project (for auth)
-- (Optional, for LLM/receipt features) Catalyst QuickML endpoints + a Zoho Self
-  Client — the app runs fine with `LLM_ENABLED=false`
+- (Optional, for LLM/receipt features) an OpenRouter API key + task-specific model IDs — the app runs fine with `LLM_ENABLED=false`
 
 ### 2. Setup
 
@@ -34,7 +33,7 @@ pip install -r requirements-dev.txt   # or `-r requirements.txt` for runtime onl
 
 # Configure environment
 cp .env.example .env
-# Edit .env with your credentials (MONGODB_URI, SUPABASE_*, QUICKML_*, etc.)
+# Edit .env with your credentials (MONGODB_URI, SUPABASE_*, OPENROUTER_*, etc.)
 ```
 
 **Authentication:**
@@ -45,9 +44,9 @@ cp .env.example .env
   `APP_BASE_URL` is the public Flutter web origin. The backend holds each
   one-time handoff for at most ten minutes; the service-role key is never sent
   to either client.
-- **QuickML (optional):** The LLM and receipt-scanning features call Catalyst
-  QuickML endpoints, authenticated with a Zoho OAuth token (Self Client refresh
-  flow). Left disabled (`LLM_ENABLED=false`) they are skipped entirely.
+- **OpenRouter (optional):** One API key serves expense-text parsing and receipt
+  extraction. Set OPENROUTER_TEXT_MODEL and OPENROUTER_RECEIPT_MODEL separately;
+  no model is selected by default. See [OPENROUTER_SETUP.md](OPENROUTER_SETUP.md).
 
 ### 3. Run
 
@@ -246,10 +245,10 @@ reminders 10 and 5 days ahead. Sends are de-duplicated by a unique index on
 | `DB_NAME` | Database name | `splitllm` |
 | `SUPABASE_URL` | Supabase project URL (used to fetch the JWKS) | `https://your-project.supabase.co` |
 | `SUPABASE_ANON_KEY` | Supabase publishable / anon key | (set per environment) |
-| `LLM_ENABLED` | Enable Catalyst QuickML LLM/receipt features | `false` |
-| `QUICKML_LLM_ENDPOINT` | QuickML GLM text endpoint (required when LLM enabled) | (empty) |
-| `QUICKML_VLM_ENDPOINT` | QuickML Qwen vision endpoint (receipts) | (empty) |
-| `OAUTH_CLIENT_ID` / `OAUTH_CLIENT_SECRET` / `OAUTH_REFRESH_TOKEN` | Zoho Self Client for QuickML auth | (empty) |
+| `LLM_ENABLED` | Initial AI feature flag (DB admin setting can override) | `false` |
+| `OPENROUTER_API_KEY` | Server-side OpenRouter credential | (empty) |
+| `OPENROUTER_TEXT_MODEL` | Explicit expense-text model ID | (empty) |
+| `OPENROUTER_RECEIPT_MODEL` | Explicit receipt image-input model ID | (empty) |
 | `PAYPAL_CLIENT_ID` / `PAYPAL_CLIENT_SECRET` | PayPal REST app credentials (Developer Dashboard; sandbox first) | (empty = PayPal settlements disabled, 503) |
 | `PAYPAL_ENVIRONMENT` | `sandbox` or `live` | `sandbox` |
 | `PAYPAL_WEBHOOK_ID` | Id of the webhook registered in the PayPal dashboard | (empty) |
@@ -267,4 +266,4 @@ The existing Python API container runs behind a Cloudflare Worker. The website
 remains on Cloudflare Pages. Target API hostname: `https://api.splitllm.com`.
 Change client configuration only after readiness and signed-in checks pass.
 See [cloudflare/README.md](cloudflare/README.md) for setup and cutover.
-MongoDB Atlas, Supabase, QuickML and email remain external services.
+MongoDB Atlas, Supabase, OpenRouter and email remain external services.

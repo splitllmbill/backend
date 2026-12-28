@@ -2,7 +2,7 @@
 
 Target: Cloudflare Pages (Flutter website), a Worker / Container (existing
 FastAPI API), and Cron Trigger (hourly reminders and recurring expenses).
-MongoDB Atlas, Supabase, QuickML and email remain external services. No data
+MongoDB Atlas, Supabase, OpenRouter and email remain external services. No data
 migration is needed. Containers requires Workers Paid: confirm plan and spend.
 
 ## Setup
@@ -14,8 +14,9 @@ migration is needed. Containers requires Workers Paid: confirm plan and spend.
    - `MONGODB_URI`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`,
      `SUPABASE_SERVICE_ROLE_KEY`.
    - `MAINTENANCE_SECRET`: a new long random secret for scheduled work.
-   - QuickML credentials from `CATALYST_QUICKML_SETUP.md`, `LLM_ENABLED=true`
-     if text/receipt AI is offered to testers.
+   - `OPENROUTER_API_KEY`; choose `OPENROUTER_TEXT_MODEL` and
+     `OPENROUTER_RECEIPT_MODEL` later, then enable AI in admin settings.
+     See `OPENROUTER_SETUP.md`. No model is chosen automatically.
    - Email credentials (`ZEPTOMAIL_TOKEN` or `ZOHO_MAIL_PASSWORD`) for the
      provider selected in DB-backed admin settings; enable email there.
    - Other enabled feature settings from `.env.example`. Leave PayPal disabled

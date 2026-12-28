@@ -1,4 +1,3 @@
-from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings
 from dotenv import load_dotenv
 
@@ -32,46 +31,11 @@ class Settings(BaseSettings):
     PAYPAL_RETURN_URL: str = ""
     PAYPAL_CANCEL_URL: str = ""
 
-    # LLM feature is disabled by default so the app can deploy and run before the
-    # QuickML endpoints are wired up. Set LLM_ENABLED=true once the Catalyst
-    # QuickML endpoints below are configured.
+    # One server-side OpenRouter key; choose task-specific model IDs explicitly.
     LLM_ENABLED: bool = False
-
-    # Catalyst QuickML LLM Serving (GLM text model + Qwen vision-language)
-    # Endpoints come from the QuickML console (LLM Serving tab -> Model Details).
-    # Auth uses a Zoho Self Client (client id/secret + refresh token).
-    # AppSail rejects env vars named with reserved (ZOHO*/CATALYST*) prefixes,
-    # so each field also accepts a QUICKML_/OAUTH_-prefixed env name.
-    CATALYST_LLM_ENDPOINT: str = Field(
-        "", validation_alias=AliasChoices("QUICKML_LLM_ENDPOINT", "CATALYST_LLM_ENDPOINT")
-    )
-    CATALYST_LLM_MODEL: str = Field(
-        "glm-4.7-flash",
-        validation_alias=AliasChoices("QUICKML_LLM_MODEL", "CATALYST_LLM_MODEL"),
-    )
-    CATALYST_VLM_ENDPOINT: str = Field(
-        "", validation_alias=AliasChoices("QUICKML_VLM_ENDPOINT", "CATALYST_VLM_ENDPOINT")
-    )
-    CATALYST_VLM_MODEL: str = Field(
-        "qwen3.6-35b-vl",
-        validation_alias=AliasChoices("QUICKML_VLM_MODEL", "CATALYST_VLM_MODEL"),
-    )
-    CATALYST_ORG_ID: str = Field(
-        "", validation_alias=AliasChoices("QUICKML_ORG_ID", "CATALYST_ORG_ID")
-    )
-    ZOHO_ACCOUNTS_URL: str = Field(
-        "https://accounts.zoho.in",
-        validation_alias=AliasChoices("OAUTH_ACCOUNTS_URL", "ZOHO_ACCOUNTS_URL"),
-    )
-    ZOHO_CLIENT_ID: str = Field(
-        "", validation_alias=AliasChoices("OAUTH_CLIENT_ID", "ZOHO_CLIENT_ID")
-    )
-    ZOHO_CLIENT_SECRET: str = Field(
-        "", validation_alias=AliasChoices("OAUTH_CLIENT_SECRET", "ZOHO_CLIENT_SECRET")
-    )
-    ZOHO_REFRESH_TOKEN: str = Field(
-        "", validation_alias=AliasChoices("OAUTH_REFRESH_TOKEN", "ZOHO_REFRESH_TOKEN")
-    )
+    OPENROUTER_API_KEY: str = ""
+    OPENROUTER_TEXT_MODEL: str = ""
+    OPENROUTER_RECEIPT_MODEL: str = ""
 
     # Currency / FX
     DEFAULT_CURRENCY: str = "INR"

@@ -1,5 +1,5 @@
 from pydantic import BaseModel, Field
-from typing import Optional, Union
+from typing import Literal, Optional, Union
 from datetime import datetime
 
 
@@ -138,6 +138,7 @@ class IssueResponse(BaseModel):
 
 class AdminModelUpdate(BaseModel):
     activeModel: str
+    task: Literal["text", "receipt"] = "text"
 
 
 # ─── Events ─────────────────────────────────────────────────────────────

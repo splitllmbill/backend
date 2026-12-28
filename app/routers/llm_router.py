@@ -24,7 +24,7 @@ async def convert_expense(
 ):
     """
     Use LLM to parse a natural language expense description.
-    Fetches the prompt from the database (with versioning) and sends to Vertex AI (Gemini).
+    Fetches the prompt from the database (with versioning) and sends to the configured OpenRouter text model.
     """
     sentence = request.requestData.get("sentence", "")
     if not sentence:
@@ -39,7 +39,7 @@ async def scan_receipt(
     current_user: dict = Depends(get_current_user),
     db: AsyncIOMotorDatabase = Depends(get_db),
 ):
-    """Parse a receipt image into a structured expense (Qwen VL on Catalyst)."""
+    """Parse a receipt image using the configured OpenRouter image-input model."""
     image = request.image.strip()
     if not image:
         raise HTTPException(status_code=400, detail="Image is required")
@@ -65,12 +65,6 @@ async def get_active_model(
     db: AsyncIOMotorDatabase = Depends(get_db),
 ):
     """Get the currently active LLM model."""
-    from app.config import settings as app_settings
-
+    from app.services.llm.model_config import resolve_models
     config = await db.settings.find_one({"_id": "llm_settings"})
-    active_model = (
-        config.get("activeModel", app_settings.CATALYST_LLM_MODEL)
-        if config
-        else app_settings.CATALYST_LLM_MODEL
-    )
-    return {"activeModel": active_model}
+    return resolve_models(config)

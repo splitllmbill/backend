@@ -51,6 +51,17 @@ async def test_delete_account_tombstones_user_and_removes_personal_data(client):
         assert user is not None
         original = dict(user)
         oid = user["_id"]
+        await db.users.update_one({"_id": oid}, {"$set": {
+            "paypalEmail": "private@example.com", "country": "IN",
+            "futurePersonalField": "must also disappear",
+        }})
+        card = await db.credit_cards.insert_one({"userId": oid, "lastFour": "1234"})
+        await db.card_reminder_log.insert_one({"cardId": card.inserted_id})
+        schedule = await db.recurring_expense.insert_one({"userId": oid, "name": "Private"})
+        await db.recurring_run.insert_one({"recurringId": schedule.inserted_id})
+        private_log = await db.audit_log.insert_one({
+            "visibleTo": [oid], "before": {"expenseName": "private data"},
+        })
 
         personal = await db.expense.insert_one(
             {
@@ -104,6 +115,14 @@ async def test_delete_account_tombstones_user_and_removes_personal_data(client):
         # The backend stores no password at all now; deletion also clears any
         # legacy hash left on the document.
         assert "password" not in tombstone
+        assert "paypalEmail" not in tombstone
+        assert "country" not in tombstone
+        assert "futurePersonalField" not in tombstone
+        assert await db.credit_cards.count_documents({"userId": oid}) == 0
+        assert await db.card_reminder_log.count_documents({"cardId": card.inserted_id}) == 0
+        assert await db.recurring_expense.count_documents({"userId": oid}) == 0
+        assert await db.recurring_run.count_documents({"recurringId": schedule.inserted_id}) == 0
+        assert await db.audit_log.find_one({"_id": private_log.inserted_id}) is None
         friend_doc = await db.users.find_one({"_id": friend.inserted_id})
         assert friend_doc["friends"] == []
 

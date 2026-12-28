@@ -6,7 +6,6 @@ from app.models.schemas import AdminModelUpdate
 from app.services import user_service
 from app.services.user_service import serialize_doc, with_status
 from datetime import datetime, timezone
-import httpx
 from app.config import settings
 
 router = APIRouter()
@@ -114,20 +113,18 @@ async def reset_password(
         raise HTTPException(status_code=400, detail="User has no email")
         
     try:
-        # Use Supabase REST API to send reset email. The recover endpoint
-        # authenticates with the project's anon/publishable key.
-        if not settings.SUPABASE_ANON_KEY:
-            raise HTTPException(status_code=500, detail="Supabase key not configured")
-        async with httpx.AsyncClient() as client:
-            response = await client.post(
-                f"{settings.SUPABASE_URL.rstrip('/')}/auth/v1/recover",
-                headers={"apikey": settings.SUPABASE_ANON_KEY},
-                json={"email": email}
-            )
-            response.raise_for_status()
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to send reset email: {str(e)}")
-        
+        import asyncio
+        from firebase_admin import auth as firebase_auth
+        from app.firebase_auth import get_firebase_app
+        from app.services import email_service
+        link = await asyncio.to_thread(
+            firebase_auth.generate_password_reset_link, email, app=get_firebase_app(),
+        )
+        if not await email_service.send_password_reset_email(email, user.get("name", ""), link):
+            raise RuntimeError("Delivery failed")
+    except Exception:
+        raise HTTPException(status_code=503, detail="Password reset email could not be sent") from None
+
     return {"message": f"Password reset email sent to {email}"}
 
 @router.get("/prompts")
@@ -179,29 +176,17 @@ async def get_models(
     db: AsyncIOMotorDatabase = Depends(get_db),
 ):
     """Get active model configuration and available models with stats (Admin only)"""
-    # Get active model. The provider is Catalyst QuickML, so default to the
-    # configured text model rather than a stale Gemini id.
+    from app.services.llm.model_config import resolve_models
     config = await db.settings.find_one({"_id": "llm_settings"})
-    active_model = (
-        config.get("activeModel", settings.CATALYST_LLM_MODEL)
-        if config
-        else settings.CATALYST_LLM_MODEL
-    )
-
-    # Available models list — the actual Catalyst-served models.
+    models = resolve_models(config)
+    active_model = models["activeModel"]
     available_models = [
-        {
-            "id": settings.CATALYST_LLM_MODEL,
-            "name": f"{settings.CATALYST_LLM_MODEL} (text)",
-            "provider": "Catalyst QuickML",
-        },
-        {
-            "id": settings.CATALYST_VLM_MODEL,
-            "name": f"{settings.CATALYST_VLM_MODEL} (vision)",
-            "provider": "Catalyst QuickML",
-        },
+        {"id": model, "name": f"{model} ({task})", "provider": "OpenRouter"}
+        for model, task in [(models["activeModel"], "text"),
+                            (models["activeReceiptModel"], "receipt")]
+        if model
     ]
-    
+
     # Fetch stats for models
     stats_cursor = db.llm_stats.find({})
     stats_list = await stats_cursor.to_list(length=100)
@@ -214,7 +199,7 @@ async def get_models(
         model["isActive"] = (model["id"] == active_model)
         
     return {
-        "activeModel": active_model,
+        **models,
         "availableModels": available_models
     }
 
@@ -225,9 +210,13 @@ async def set_active_model(
     db: AsyncIOMotorDatabase = Depends(get_db),
 ):
     """Set active LLM model (Admin only)"""
+    if not data.activeModel.strip():
+        raise HTTPException(status_code=400, detail="Model ID is required")
     await db.settings.update_one(
         {"_id": "llm_settings"},
-        {"$set": {"activeModel": data.activeModel, "updatedAt": datetime.now(timezone.utc)}},
+        {"$set": {"provider": "openrouter",
+                  ("activeReceiptModel" if data.task == "receipt" else "activeModel"): data.activeModel.strip(),
+                  "updatedAt": datetime.now(timezone.utc)}},
         upsert=True
     )
     return {"message": f"Active model set to {data.activeModel}"}

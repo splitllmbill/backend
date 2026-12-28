@@ -1,18 +1,23 @@
 import json
+import re
 import traceback
 from motor.motor_asyncio import AsyncIOMotorDatabase
 from app.config import settings
 from datetime import datetime, timezone
 from .category_service import CATEGORIES
 from .llm.provider_base import BaseLLMProvider
-from .llm.catalyst_provider import CatalystLLMProvider
+from .llm.openrouter_provider import OpenRouterLLMProvider
+from .llm.model_config import resolve_models
 
 
 def get_llm_provider(model_name: str) -> BaseLLMProvider:
-    """Return the LLM provider. Catalyst QuickML (GLM text / Qwen vision) is the
-    only backend now; the active model name is forwarded to the provider at call
-    time so it can pick the right endpoint."""
-    return CatalystLLMProvider()
+    """OpenRouter is the only configured provider; model IDs are explicit."""
+    return OpenRouterLLMProvider()
+
+
+def _clean_json_response(text: str) -> str:
+    match = re.fullmatch(r"\s*```(?:json)?\s*(.*?)\s*```\s*", text, re.I | re.S)
+    return match.group(1).strip() if match else text.strip()
 
 
 async def get_prompt(db: AsyncIOMotorDatabase, prompt_type: str) -> dict | None:
@@ -43,18 +48,12 @@ async def generate_text_content(
     try:
         # Fetch active model from DB
         settings_doc = await db.settings.find_one({"_id": "llm_settings"})
-        active_model = settings_doc.get("activeModel", settings.CATALYST_LLM_MODEL) if settings_doc else settings.CATALYST_LLM_MODEL
+        active_model = resolve_models(settings_doc)["activeModel"]
 
         provider = get_llm_provider(active_model)
         result_text, stats = await provider.generate_content(active_model, full_prompt)
 
-        # Clean up the response
-        result_text = (
-            result_text.replace("`", "")
-            .replace("json", "")
-            .replace("JSON", "")
-            .strip()
-        )
+        result_text = _clean_json_response(result_text)
 
         # Update prompt hit counters
         await db.prompts.update_one(
@@ -173,8 +172,9 @@ async def process_expense_from_receipt(
         prompt_doc.get("prompt") if prompt_doc else None
     ) or _DEFAULT_RECEIPT_PROMPT
 
-    provider = CatalystLLMProvider()
-    model = settings.CATALYST_VLM_MODEL
+    provider = OpenRouterLLMProvider()
+    model_config = await db.settings.find_one({"_id": "llm_settings"})
+    model = resolve_models(model_config)["activeReceiptModel"]
 
     try:
         result_text, stats = await provider.generate_vision_content(
@@ -187,9 +187,7 @@ async def process_expense_from_receipt(
             "llmoutput": {},
         }
 
-    result_text = (
-        result_text.replace("```", "").replace("json", "").replace("JSON", "").strip()
-    )
+    result_text = _clean_json_response(result_text)
 
     # Track usage the same way as the text path
     await db.llm_stats.update_one(

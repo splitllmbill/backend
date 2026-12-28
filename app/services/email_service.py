@@ -173,6 +173,13 @@ async def send_invite_email(
     )
 
 
+async def send_password_reset_email(to_email: str, to_name: str, link: str) -> bool:
+    """Send a Firebase-generated reset link; callers must check delivery result."""
+    body = '<p>A SplitLLM administrator requested a password reset for your account.</p>'
+    return await _send(to_email, to_name, 'Reset your SplitLLM password',
+                       _render('Reset your password', body, 'Reset password', link))
+
+
 async def send_expense_notification(
     to_email: str,
     to_name: str,

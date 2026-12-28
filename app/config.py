@@ -1,4 +1,3 @@
-from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings
 from dotenv import load_dotenv
 
@@ -9,13 +8,13 @@ class Settings(BaseSettings):
     # MongoDB
     MONGODB_URI: str = "mongodb://localhost:27017"
     DB_NAME: str = "splitllm"
+    # Disable during hosting cutover to preserve existing data and indexes.
+    INITIALIZE_DATABASE: bool = True
 
-    # Supabase (for asymmetric JWT validation)
-    SUPABASE_URL: str = "https://your-project.supabase.co"
-    SUPABASE_ANON_KEY: str = "your-anon-key"
-    # Service-role key (secret!) — required for QR/device-code login, and also
-    # lets account deletion remove the Supabase auth record.
-    SUPABASE_SERVICE_ROLE_KEY: str = ""
+    # Firebase Authentication. Admin credential stays server-side and must be
+    # for this project; accepts raw service-account JSON or its base64 encoding.
+    FIREBASE_PROJECT_ID: str = ""
+    FIREBASE_SERVICE_ACCOUNT_KEY: str = ""
 
     # ── PayPal settlements (PayPal AI Hackathon entry) ─────────────────
     # Standard REST app credentials from the PayPal Developer Dashboard
@@ -32,46 +31,11 @@ class Settings(BaseSettings):
     PAYPAL_RETURN_URL: str = ""
     PAYPAL_CANCEL_URL: str = ""
 
-    # LLM feature is disabled by default so the app can deploy and run before the
-    # QuickML endpoints are wired up. Set LLM_ENABLED=true once the Catalyst
-    # QuickML endpoints below are configured.
+    # One server-side OpenRouter key; choose task-specific model IDs explicitly.
     LLM_ENABLED: bool = False
-
-    # Catalyst QuickML LLM Serving (GLM text model + Qwen vision-language)
-    # Endpoints come from the QuickML console (LLM Serving tab -> Model Details).
-    # Auth uses a Zoho Self Client (client id/secret + refresh token).
-    # AppSail rejects env vars named with reserved (ZOHO*/CATALYST*) prefixes,
-    # so each field also accepts a QUICKML_/OAUTH_-prefixed env name.
-    CATALYST_LLM_ENDPOINT: str = Field(
-        "", validation_alias=AliasChoices("QUICKML_LLM_ENDPOINT", "CATALYST_LLM_ENDPOINT")
-    )
-    CATALYST_LLM_MODEL: str = Field(
-        "glm-4.7-flash",
-        validation_alias=AliasChoices("QUICKML_LLM_MODEL", "CATALYST_LLM_MODEL"),
-    )
-    CATALYST_VLM_ENDPOINT: str = Field(
-        "", validation_alias=AliasChoices("QUICKML_VLM_ENDPOINT", "CATALYST_VLM_ENDPOINT")
-    )
-    CATALYST_VLM_MODEL: str = Field(
-        "qwen3.6-35b-vl",
-        validation_alias=AliasChoices("QUICKML_VLM_MODEL", "CATALYST_VLM_MODEL"),
-    )
-    CATALYST_ORG_ID: str = Field(
-        "", validation_alias=AliasChoices("QUICKML_ORG_ID", "CATALYST_ORG_ID")
-    )
-    ZOHO_ACCOUNTS_URL: str = Field(
-        "https://accounts.zoho.in",
-        validation_alias=AliasChoices("OAUTH_ACCOUNTS_URL", "ZOHO_ACCOUNTS_URL"),
-    )
-    ZOHO_CLIENT_ID: str = Field(
-        "", validation_alias=AliasChoices("OAUTH_CLIENT_ID", "ZOHO_CLIENT_ID")
-    )
-    ZOHO_CLIENT_SECRET: str = Field(
-        "", validation_alias=AliasChoices("OAUTH_CLIENT_SECRET", "ZOHO_CLIENT_SECRET")
-    )
-    ZOHO_REFRESH_TOKEN: str = Field(
-        "", validation_alias=AliasChoices("OAUTH_REFRESH_TOKEN", "ZOHO_REFRESH_TOKEN")
-    )
+    OPENROUTER_API_KEY: str = ""
+    OPENROUTER_TEXT_MODEL: str = ""
+    OPENROUTER_RECEIPT_MODEL: str = ""
 
     # Currency / FX
     DEFAULT_CURRENCY: str = "INR"
@@ -112,6 +76,10 @@ class Settings(BaseSettings):
     # Server
     HOST: str = "0.0.0.0"
     PORT: int = 8081
+    # Cloudflare Cron owns scheduled work when containers scale to zero.
+    RUN_BACKGROUND_JOBS: bool = True
+    MAINTENANCE_SECRET: str = ""
+    REQUIRE_AUTH_DELETION: bool = False
 
     @property
     def cors_origins_list(self) -> list[str]:

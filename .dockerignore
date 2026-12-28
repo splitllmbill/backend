@@ -10,7 +10,10 @@ __pycache__/
 .env
 .env.*
 !.env.example
-ibm/secrets.env
+*.secrets.json
+.dev.vars*
+node_modules/
+.wrangler/
 
 # Dev-only / not needed at runtime.
 tests/

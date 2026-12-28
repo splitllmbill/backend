@@ -85,7 +85,7 @@ def with_status(doc: dict | None) -> dict | None:
 
 
 #: Never leaves the service layer. ``password`` is a legacy argon2 hash of the
-#: user's real Supabase credential; it is no longer written (see
+#: user's real Firebase credential; it is no longer written (see
 #: find_or_create_user) but still exists on documents created before that
 #: change, so strip it defensively rather than trusting the migration.
 _PRIVATE_USER_FIELDS = frozenset({"password"})
@@ -147,7 +147,7 @@ async def find_or_create_user(
 
     # Claim an existing account by email — legacy records and phantom users
     # created before this person signed up. Restricted to accounts that are not
-    # already bound to a real Supabase identity: without that guard, anyone who
+    # already bound to a real Firebase identity: without that guard, anyone who
     # could present a token for `email` would take over the live account.
     user = await db.users.find_one(
         {
@@ -271,7 +271,7 @@ async def find_or_create_user(
 
     friend_code = generate_friend_code(8)
 
-    # No password is stored. Supabase is the sole authenticator — nothing in
+    # No password is stored. Firebase is the sole authenticator — nothing in
     # this backend ever verified the hash we used to keep here, so it was a
     # shadow copy of the user's real credential with no function.
     new_user_data = {
@@ -636,7 +636,7 @@ async def change_password(
     db: AsyncIOMotorDatabase, uid: str, password: str = "") -> dict:
     """Acknowledge a password change.
 
-    The password itself lives only in Supabase, which the client updates
+    The password itself lives only in Firebase, which the client updates
     directly; this backend stores no copy. Kept as an endpoint so existing
     clients keep working, and it clears any legacy hash left on the document.
     """
@@ -779,31 +779,22 @@ async def build_invite_tree(db: AsyncIOMotorDatabase) -> list[dict]:
     return [node for node in tree if node is not None]
 
 
-async def _delete_supabase_auth_user(uid: str) -> None:
-    """Best-effort removal of the Supabase auth record.
+async def _delete_firebase_auth_user(uid: str) -> bool:
+    """Delete the Firebase identity; never report success on provider failure."""
+    import asyncio
+    from firebase_admin import auth as firebase_auth
+    from app.firebase_auth import get_firebase_app
 
-    Needs SUPABASE_SERVICE_ROLE_KEY; without it (or on error) the Mongo-side
-    deletion still stands — the orphaned auth record can no longer reach any
-    data because the tombstoned user fails every lookup.
-    """
-    import httpx
-
-    key = settings.SUPABASE_SERVICE_ROLE_KEY
-    if not key or uid.startswith(("phantom_", "deleted_")):
-        return
-    url = f"{settings.SUPABASE_URL.rstrip('/')}/auth/v1/admin/users/{uid}"
+    if uid.startswith(("phantom_", "deleted_")):
+        return True
     try:
-        async with httpx.AsyncClient(timeout=10) as client:
-            resp = await client.delete(
-                url, headers={"apikey": key, "Authorization": f"Bearer {key}"}
-            )
-            if resp.status_code not in (200, 204, 404):
-                print(
-                    "WARNING: Supabase auth deletion returned "
-                    f"{resp.status_code} for {uid}"
-                )
-    except Exception as e:
-        print(f"WARNING: Supabase auth deletion failed for {uid}: {e}")
+        await asyncio.to_thread(firebase_auth.delete_user, uid, app=get_firebase_app())
+        return True
+    except firebase_auth.UserNotFoundError:
+        return True
+    except Exception:
+        # No token, account JSON, provider response or personal data in logs.
+        return False
 
 
 async def delete_user_account(db: AsyncIOMotorDatabase, uid: str) -> bool:
@@ -821,9 +812,35 @@ async def delete_user_account(db: AsyncIOMotorDatabase, uid: str) -> bool:
         return False
     oid = user["_id"]
 
+    # Production must not claim complete deletion after auth-provider failure.
+    # Fail before mutating Mongo so the user can retry. Local/test installations
+    # without an auth admin key retain the previous best-effort behavior.
+    if settings.REQUIRE_AUTH_DELETION and not await _delete_firebase_auth_user(uid):
+        raise HTTPException(status_code=503, detail="Account deletion is temporarily unavailable")
+
     # Solo data: personal expenses and public settle-up pages.
     await db.expense.delete_many({"type": "normal", "createdBy": oid})
     await db.payment_page.delete_many({"userId": oid})
+
+    cards = await db.credit_cards.find({"userId": oid}, {"_id": 1}).to_list(length=None)
+    await db.card_reminder_log.delete_many({"cardId": {"$in": [c["_id"] for c in cards]}})
+    await db.credit_cards.delete_many({"userId": oid})
+    schedules = await db.recurring_expense.find({"userId": oid}, {"_id": 1}).to_list(length=None)
+    await db.recurring_run.delete_many({"recurringId": {"$in": [s["_id"] for s in schedules]}})
+    await db.recurring_expense.delete_many({"userId": oid})
+    await db.device_auth_requests.delete_many({"email": user.get("email", "")})
+    # Private audit snapshots would otherwise retain deleted personal expenses.
+    await db.audit_log.delete_many({"visibleTo": [oid]})
+    # Shared activity remains, but snapshots cannot restore erased data.
+    await db.audit_log.update_many({"visibleTo": oid}, {
+        "$set": {"undoable": False, "before": None, "after": None},
+    })
+    for field in ("shares", "payShares"):
+        await db.expense.update_many(
+            {f"{field}.userId": {"$in": [oid, str(oid)]}},
+            {"$unset": {f"{field}.$[deleted].email": "", f"{field}.$[deleted].name": ""}},
+            array_filters=[{"deleted.userId": {"$in": [oid, str(oid)]}}],
+        )
 
     # Drop the user from everyone's friends list.
     await db.users.update_many({"friends": oid}, {"$pull": {"friends": oid}})
@@ -833,24 +850,23 @@ async def delete_user_account(db: AsyncIOMotorDatabase, uid: str) -> bool:
     # unique index is sparse), and the random firebaseUid can never collide
     # with a real auth subject.
     now = datetime.now(timezone.utc)
-    await db.users.update_one(
+    await db.users.replace_one(
         {"_id": oid},
         {
-            "$set": {
-                "firebaseUid": f"deleted_{_uuid.uuid4().hex}",
-                "email": "",
-                "name": "Deleted User",
-                "upiId": "",
-                "friends": [],
-                "role": "user",
-                "status": STATUS_INACTIVE,
-                "isDeleted": True,
-                "deletedAt": now,
-                "updatedAt": now,
-            },
-            "$unset": {"friendCode": "", "password": ""},
+            "_id": oid,
+            "firebaseUid": f"deleted_{_uuid.uuid4().hex}",
+            "email": "",
+            "name": "Deleted User",
+            "upiId": "",
+            "friends": [],
+            "role": "user",
+            "status": STATUS_INACTIVE,
+            "isDeleted": True,
+            "deletedAt": now,
+            "updatedAt": now,
         },
     )
 
-    await _delete_supabase_auth_user(uid)
+    if not settings.REQUIRE_AUTH_DELETION:
+        await _delete_firebase_auth_user(uid)
     return True

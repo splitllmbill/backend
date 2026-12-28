@@ -1,5 +1,5 @@
 from pydantic import BaseModel, Field
-from typing import Optional, Union
+from typing import Literal, Optional, Union
 from datetime import datetime
 
 
@@ -7,7 +7,7 @@ from datetime import datetime
 
 # NB: these models deliberately have no `password` field. Clients still send
 # one; pydantic ignores unknown keys, and the backend stores no password —
-# Supabase is the sole authenticator.
+# Firebase is the sole authenticator.
 
 class LoginRequest(BaseModel):
     # Optional: the handler prefers the email on the verified JWT. Clients that
@@ -138,6 +138,7 @@ class IssueResponse(BaseModel):
 
 class AdminModelUpdate(BaseModel):
     activeModel: str
+    task: Literal["text", "receipt"] = "text"
 
 
 # ─── Events ─────────────────────────────────────────────────────────────

@@ -78,7 +78,7 @@ async def _seed_database(db: AsyncIOMotorDatabase):
         unique=True,
     )
 
-    # Drop the legacy `password` field. Supabase is the sole authenticator and
+    # Drop the legacy `password` field. Firebase is the sole authenticator and
     # nothing here ever verified this hash, so it was a shadow copy of the
     # user's real credential. Idempotent: a no-op once every document is clean.
     purged = await db.users.update_many(
@@ -104,8 +104,9 @@ async def connect_to_mongo():
         await _client.admin.command("ping")
         print(f"Connected to MongoDB: {settings.DB_NAME}")
 
-        # Run seeders
-        await _seed_database(_db)
+        # Hosting cutovers can connect without seeding, indexes or cleanup.
+        if settings.INITIALIZE_DATABASE:
+            await _seed_database(_db)
     except Exception as e:
         print(
             f"WARNING: MongoDB not reachable at startup ({e}); "

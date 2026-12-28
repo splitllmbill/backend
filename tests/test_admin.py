@@ -53,3 +53,19 @@ def test_set_active_model(admin_client):
     # Verify it updated
     response2 = admin_client.get("/db/admin/models")
     assert response2.json()["activeModel"] == "gemini-test-pro"
+
+
+def test_receipt_model_selection_does_not_change_text_model(admin_client):
+    before = admin_client.get("/db/admin/models").json()["activeModel"]
+    response = admin_client.put("/db/admin/models/active", json={
+        "activeModel": "chosen/receipt-model", "task": "receipt",
+    })
+    assert response.status_code == 200
+    config = admin_client.get("/db/admin/models").json()
+    assert config["activeModel"] == before
+    assert config["activeReceiptModel"] == "chosen/receipt-model"
+
+
+def test_blank_model_is_rejected(admin_client):
+    response = admin_client.put("/db/admin/models/active", json={"activeModel": "   "})
+    assert response.status_code == 400

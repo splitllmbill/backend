@@ -27,9 +27,10 @@ async def poll_device_auth(
     db: AsyncIOMotorDatabase = Depends(get_db),
 ):
     """Poll with the private device secret; approval is consumed once."""
-    return await device_auth_service.poll(
-        db, request.deviceCode, request.deviceSecret
-    )
+    try:
+        return await device_auth_service.poll(db, request.deviceCode, request.deviceSecret)
+    except Exception:
+        raise HTTPException(status_code=503, detail="Device login is temporarily unavailable") from None
 
 
 @router.post("/device-auth/approve")
@@ -41,7 +42,7 @@ async def approve_device_auth(
     """Authorize a waiting device using this device's verified session."""
     try:
         result = await device_auth_service.approve(
-            db, request.deviceCode, identity.get("email", "")
+            db, request.deviceCode, identity["uid"], identity.get("email", "")
         )
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc))
